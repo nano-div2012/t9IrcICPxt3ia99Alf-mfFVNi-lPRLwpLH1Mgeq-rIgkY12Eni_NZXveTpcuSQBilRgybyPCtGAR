@@ -1,11 +1,174 @@
 <!DOCTYPE html>
-<html>
+<html lang="id">
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Bola Melompat</title>
+<meta name="claude:search" content="Game arcade satu tombol mirip Flappy Bird dengan tampilan minimalis. Pemain mengetuk layar atau menekan spasi agar bola oranye terbang melewati celah di antara tiang oranye polos di latar putih, dengan jejak garis di belakang bola. Papan skor berbingkai oranye menyala dan ada ucapan selamat saat memecahkan rekor baru.">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#e8e8ec;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:manipulation}
+body{display:flex;align-items:center;justify-content:center;padding:44px 30px}
+#wrap{position:relative;height:100%;max-width:100%;aspect-ratio:2/3;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.18);background:#fff}
+canvas{width:100%;height:100%;display:block;background:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
+<body>
+<div id="wrap"><canvas id="c" width="720" height="1080"></canvas></div>
+<script>
+(function(){
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var W=720,H=1080,GROUND=80,GAP=180,PIPE_W=64,SPEED=2.6,GRAV=0.42,JUMP=-7.4;
+var K=1.4,CX=W/2,ORANGE='#ff8a1f',DARK='#222';
+var state='ready',score=0,best=0,prevBest=0,newRecord=false,frame=0,flash=0,overTimer=0;
+try{best=parseInt(localStorage.getItem('bola_best')||'0',10)||0}catch(e){}
+var bird,pipes,trail;
+
+function reset(){
+  bird={x:190,y:H/2-GROUND/2,vy:0,r:14};
+  pipes=[];trail=[];score=0;frame=0;newRecord=false;prevBest=best;
+}
+reset();
+
+var AC=null;
+function initAudio(){
+  try{
+    if(!AC){var C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C();}
+    if(AC&&AC.state==='suspended')AC.resume();
+  }catch(e){}
+}
+function tone(f,start,dur,type,vol,endF){
+  if(!AC)return;
+  try{
+    var t=AC.currentTime+start,o=AC.createOscillator(),g=AC.createGain();
+    o.type=type;o.frequency.setValueAtTime(f,t);
+    if(endF)o.frequency.exponentialRampToValueAtTime(endF,t+dur);
+    g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+0.02);
+  }catch(e){}
+}
+function soundScore(){tone(660,0,.12,'sine',.25);tone(990,.09,.2,'sine',.25);}
+function soundDie(){tone(300,0,.45,'sawtooth',.22,60);tone(120,0,.3,'square',.18,40);}
+
+function flap(){
+  initAudio();
+  if(state==='ready'){state='play';bird.vy=JUMP;}
+  else if(state==='play'){bird.vy=JUMP;}
+  else if(state==='over'&&overTimer<=0){reset();state='ready';}
+}
+function addPipe(){
+  var top=130+Math.random()*(H-GROUND-GAP-260);
+  pipes.push({x:W,top:top,passed:false});
+}
+function die(){
+  state='over';flash=6;overTimer=35;soundDie();
+  newRecord=score>prevBest&&score>0;
+  if(score>best){best=score;try{localStorage.setItem('bola_best',best)}catch(e){}}
+}
+function update(){
+  if(state==='ready'){bird.y=H/2-GROUND/2+Math.sin(Date.now()/250)*8;return;}
+  for(var i=0;i<trail.length;i++)trail[i].x-=SPEED;
+  while(trail.length&&trail[0].x<-10)trail.shift();
+  if(state==='over'){if(overTimer>0)overTimer--;return;}
+  frame++;
+  bird.vy+=GRAV;bird.y+=bird.vy;
+  trail.push({x:bird.x,y:bird.y});
+  if(trail.length>70)trail.shift();
+  if(frame%105===1)addPipe();
+  pipes.forEach(function(p){
+    p.x-=SPEED;
+    if(!p.passed&&p.x+PIPE_W<bird.x){p.passed=true;score++;soundScore();}
+    var bx=bird.x,by=bird.y,r=bird.r-2;
+    if(bx+r>p.x&&bx-r<p.x+PIPE_W){
+      if(by-r<p.top||by+r>p.top+GAP)die();
+    }
+  });
+  pipes=pipes.filter(function(p){return p.x>-PIPE_W});
+  if(bird.y+bird.r>=H-GROUND){bird.y=H-GROUND-bird.r;die();}
+  if(bird.y-bird.r<0){bird.y=bird.r;bird.vy=0;}
+}
+function drawTrail(){
+  var n=trail.length;
+  if(n<2)return;
+  var a=trail[0],b=trail[n-1];
+  if(Math.abs(b.x-a.x)<1)return;
+  var g=ctx.createLinearGradient(a.x,0,b.x,0);
+  g.addColorStop(0,'rgba(255,138,31,0)');
+  g.addColorStop(1,'rgba(255,138,31,0.6)');
+  ctx.strokeStyle=g;ctx.lineWidth=8;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(a.x,a.y);
+  for(var i=1;i<n;i++)ctx.lineTo(trail[i].x,trail[i].y);
+  ctx.stroke();
+}
+function text(t,x,y,size,color){
+  ctx.font='bold '+Math.round(size*K)+'px system-ui,sans-serif';ctx.textAlign='center';
+  ctx.fillStyle=color||DARK;ctx.fillText(t,x,y);
+}
+function glowBox(x,y,w,h){
+  var pulse=14+Math.sin(Date.now()/250)*6;
+  ctx.save();
+  ctx.fillStyle='#fff';
+  ctx.shadowColor=ORANGE;ctx.shadowBlur=pulse;
+  ctx.strokeStyle=ORANGE;ctx.lineWidth=4;
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(x,y,w,h,14);else ctx.rect(x,y,w,h);
+  ctx.fill();ctx.stroke();
+  ctx.shadowBlur=pulse*1.6;ctx.stroke();
+  ctx.restore();
+}
+function draw(){
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=ORANGE;
+  pipes.forEach(function(p){
+    ctx.fillRect(p.x,0,PIPE_W,p.top);
+    ctx.fillRect(p.x,p.top+GAP,PIPE_W,H-GROUND-(p.top+GAP));
+  });
+  ctx.fillStyle='#f1f1f1';ctx.fillRect(0,H-GROUND,W,GROUND);
+  ctx.fillStyle='#d6d6d6';ctx.fillRect(0,H-GROUND,W,3);
+  drawTrail();
+  ctx.fillStyle=ORANGE;ctx.beginPath();ctx.arc(bird.x,bird.y,bird.r,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.55)';ctx.beginPath();ctx.arc(bird.x-4,bird.y-5,4,0,Math.PI*2);ctx.fill();
+  if(state==='play'){
+    text(score,CX,130,52);
+    if(prevBest>0&&score>prevBest)text('Rekor baru!',CX,185,22,ORANGE);
+  }
+  if(state==='ready'){
+    text('Bola Melompat',CX,250,38,ORANGE);
+    text('Ketuk / tekan Spasi',CX,H-GROUND-280,22);
+    text('untuk terbang',CX,H-GROUND-240,22);
+    if(best)text('Rekor: '+best,CX,H-GROUND/2+10,20,'#777');
+  }
+  if(state==='over'){
+    ctx.fillStyle='rgba(255,255,255,.75)';ctx.fillRect(0,0,W,H);
+    text('Game Over',CX,300,44,ORANGE);
+    glowBox(CX-150,350,300,190);
+    text('SKOR',CX,395,16,'#777');text('REKOR',CX,465,16,'#777');
+    text(score,CX,438,28);text(best,CX,508,28,ORANGE);
+    var y=620;
+    if(newRecord){
+      text('Selamat!',CX,y,30,ORANGE);
+      text('Anda mencapai rekor baru: '+score,CX,y+50,20,DARK);
+      y+=130;
+    }
+    if(overTimer<=0)text('Ketuk untuk main lagi',CX,y,22);
+  }
+  if(flash>0){ctx.fillStyle='rgba(255,138,31,'+(flash/12)+')';ctx.fillRect(0,0,W,H);flash--;}
+}
+var last=0,acc=0,STEP=1000/60;
+function loop(t){
+  acc+=Math.min(t-last,100);last=t;
+  while(acc>=STEP){update();acc-=STEP;}
+  draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(function(t){last=t;loop(t)});
+
+window.addEventListener('keydown',function(e){
+  if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();if(!e.repeat)flap();}
+});
+cv.addEventListener('pointerdown',function(e){e.preventDefault();flap();});
+})();
+</script>
 </body>
 </html>
